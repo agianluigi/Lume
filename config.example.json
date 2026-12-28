@@ -1,0 +1,6 @@
+{
+  "mode": "fake", "style": "daily", "quote": "EUR",
+  "host": "https://eea.okx.com", "initialCash": "1000",
+  "feeBps": 10, "slippageBps": 5, "risk": null,
+  "slots": [], "dailyMultiFrame": false, "executionPolicy": "assisted"
+}

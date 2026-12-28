@@ -1,0 +1,16 @@
+import {test,expect} from 'bun:test';
+import {Database} from 'bun:sqlite';
+import {observe,outcome,reconcileAmounts} from '../dashboard/learning';
+import {readFileSync} from 'node:fs';
+const now=1800000000000;
+const state=(time=now)=>({health:{ok:true,issues:[]},snapshotAt:new Date(time).toISOString(),effectiveStyle:'daily',settings:{feeBps:20},assets:[{instId:'BTC-EUR',bid:100,ask:101,ts:time,candles:[{ts:now-3600000}]}],decisionSnapshot:{assets:[{instId:'BTC-EUR',at:time,ready:true,decision:'BUY',profile:{version:'test'},entryConfirmation:{allowed:true},buy:80,sell:0}]}});
+const all=(db:Database)=>(db.query('select body from lessons').all() as any[]).map(r=>JSON.parse(r.body));
+test('prospective journal records immutable entry once, then measures only after horizon',()=>{const db=new Database(':memory:');try{observe(db,state(),now);const next=state(now+1000);next.assets[0].ask=110;observe(db,next,now+1000);expect(all(db)).toHaveLength(1);expect(all(db)[0].ask).toBe(101);expect(all(db)[0].status).toBe('waiting');observe(db,state(now+3600000),now+3600000);expect(all(db)[0].status).toBe('measured');expect(all(db)[0].result.buyNetPct).toBeLessThan(0);}finally{db.close();}});
+test('missed horizon does not fabricate result; bad health does not record new signals',()=>{const db=new Database(':memory:');try{const s=state();s.health.ok=false;observe(db,s,now);expect(all(db)).toHaveLength(0);observe(db,state(),now);observe(db,state(now+4000000),now+4000000);expect(all(db)[0].status).toBe('missed');expect(all(db)[0].result).toBeUndefined();}finally{db.close();}});
+test('daily confirmation veto and long term horizon are stored explicitly',()=>{const db=new Database(':memory:');try{const s=state();s.decisionSnapshot.assets[0].entryConfirmation.allowed=false;observe(db,s,now);expect(all(db)[0].action).toBe('HOLD');s.effectiveStyle='selective';observe(db,s,now);expect(all(db).find(r=>r.style==='selective').due).toBe(now+72*3600000);}finally{db.close();}});
+test('cost math includes both fees and spread; malformed prices unavailable',()=>{expect(outcome('BUY',100,101,100,101,20)!.buyNetPct).toBeLessThan(-.99);expect(outcome('BUY',100,90,100,101,20)).toBeNull();});
+test('reconciliation combines custody locations, never calls transfers profit',()=>{const r=reconcileAmounts([{asset:'BTC',remaining:2,incompleteInventory:false}],[{ccy:'BTC',cashBal:'0.5'}],[{ccy:'BTC',bal:'1.5'}]);expect(r[0].difference).toBe(0);expect(reconcileAmounts([],[{ccy:'ETH',cashBal:'1'}],[])[0].expected).toBeNull();});
+const src=readFileSync('dashboard/public/coach.js','utf8');
+const costs=new Function(src.split('// COST_MODEL_START')[1].split('// COST_MODEL_END')[0]+';return lumeCosts')();
+test('educational cost model lowers target proceeds and increases stop loss',()=>{const v=costs(10,100,99,100,5,10,20,10);expect(v.target).toBeLessThan(1);expect(v.stop).toBeLessThan(-.5);expect(v.flat).toBeLessThan(0);expect(v.breakEven).toBeGreaterThan(100);expect(costs(-10,100,99,100,5,10,20,10)).toBeNull();});
+test('coach scripts parse and learning module never uses exchange write methods',()=>{expect(()=>new Function(src)).not.toThrow();const s=readFileSync('dashboard/learning.ts','utf8');expect(s).not.toContain("request('POST'");expect(s).not.toContain('.place(');});

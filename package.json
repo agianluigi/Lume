@@ -1,0 +1,16 @@
+{
+  "name": "crypto-agent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "once": "bun src/cli.ts once",
+    "status": "bun src/cli.ts status",
+    "schedule": "bun src/cli.ts schedule",
+    "report": "bun src/cli.ts report",
+    "configure": "bun src/cli.ts configure",
+    "analyze": "bun src/cli.ts analyze",
+    "backtest": "bun src/cli.ts backtest",
+    "dashboard": "bun dashboard/server.ts",
+    "test": "node scripts/test.cjs"
+  }
+}
